@@ -7,6 +7,8 @@ import com.motivewave.platform.sdk.study.Study;
 import com.motivewave.platform.sdk.study.StudyHeader;
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.Graphics2D;
+import java.util.EnumMap;
 import java.util.ArrayList;
 import java.util.Locale;
 import local.brown.composite.ResearchRules.Event;
@@ -16,13 +18,14 @@ import static local.brown.composite.StudySettings.Value.*;
 @StudyHeader(
     namespace = "local.brown.composite", id = "BROWN_COMPOSITE_INDEX",
     name = "Brown Composite Index", label = "Brown Composite Index", menu = "Private Studies",
-    desc = "Composite Index with 13- and 33-bar simple averages. Optional price-confirmed research alerts.",
+    desc = "Composite Index with 13- and 33-bar simple averages. Automatic or manual levels with price-confirmed research marks.",
     overlay = false, signals = true, strategy = false, supportsBarUpdates = true, barUpdatesByDefault = true)
 public final class BrownCompositeIndex extends Study {
   // Never mutate the engine after installing it here. Every revision of the last
   // bar starts at exactly the same boundary, including preview -> close.
-  private record Tail(DataSeries series, int index, long start, CompositeIndex before, Result result) {}
-  private record Watch(long start, ResearchRules rules) {}
+  private record Tail(DataSeries series, int index, long start, CompositeIndex before,
+                      AutoLevels history, EnumMap<Event, Long> prior, Config config, Result result) {}
+  private record Watch(long start, Config rules) {}
   private record Result(Event event, Marker panel, Marker price, String message) {}
   private static final Result NONE = new Result(null, null, null, "");
   private static final Font MARK_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 12);
@@ -33,7 +36,7 @@ public final class BrownCompositeIndex extends Study {
 
   @Override public void initialize(Defaults defaults) {
     StudySettings.define(createSD(), createRD());
-    setMinBars(CompositeIndex.FULL_BARS);
+    setMinBars(AutoLevels.MIN_BARS);
   }
 
   @Override public String getLabel(String plot) {
@@ -88,10 +91,12 @@ public final class BrownCompositeIndex extends Study {
     var config = rules(getSettings());
     long start = series.getStartTime(last);
     boolean rebuild = bulk || tail == null || tail.series() != series
-        || tail.index() != last || tail.start() != start;
+        || tail.index() != last || tail.start() != start || !config.equals(tail.config());
     // A wrapper can change without changing the open bar. Recompute the prefix
     // in that case, then apply the same time, settings and live-close checks.
     var before = rebuild ? new CompositeIndex() : tail.before();
+    AutoLevels history = rebuild ? (config.automatic() ? new AutoLevels() : null) : tail.history();
+    var prior = rebuild ? new EnumMap<Event, Long>(Event.class) : tail.prior();
     Result result;
     if (rebuild) {
       var panel = new ArrayList<Marker>();
@@ -99,7 +104,10 @@ public final class BrownCompositeIndex extends Study {
       result = NONE;
       for (int i = 0; i <= last; i++) {
         var sample = i == last ? latest(series, last, before) : before.append(series.getClose(i));
-        result = publish(series, i, sample, config);
+        result = publish(series, i, sample, config, history, prior);
+        if (i != last && result.event() != null) prior.put(result.event(), series.getStartTime(i));
+        if (i != last && history != null)
+          history.append(series.isBarComplete(i) ? bar(series, i, sample.raw()) : null);
         if (result.panel() != null) panel.add(result.panel());
         if (result.price() != null) price.add(result.price());
       }
@@ -109,11 +117,11 @@ public final class BrownCompositeIndex extends Study {
       getRuntimeDescriptor().setTopInsetPixels(inset);
       getRuntimeDescriptor().setBottomInsetPixels(inset);
     } else {
-      result = publish(series, last, latest(series, last, before), config);
+      result = publish(series, last, latest(series, last, before), config, history, prior);
       replaceMark(Plot.DEFAULT, tail.result().panel(), result.panel());
       replaceMark(Plot.PRICE, tail.result().price(), result.price());
     }
-    tail = new Tail(series, last, start, before, result);
+    tail = new Tail(series, last, start, before, history, prior, config, result);
     observe(ctx, series, last, config);
     if (closing && series.isBarComplete(last)) {
       boolean observed = watch != null;
@@ -135,8 +143,8 @@ public final class BrownCompositeIndex extends Study {
 
   // History and replay may draw historical markers. Only an
   // unfinished bar seen in live data under the same rules can arm a close event.
-  private void observe(DataContext ctx, DataSeries s, int i, ResearchRules config) {
-    if (!config.active() || ctx.isLoadingData() || ctx.isReplayMode() || !s.isLatestData()) {
+  private void observe(DataContext ctx, DataSeries s, int i, Config config) {
+    if (!config.canNotify() || ctx.isLoadingData() || ctx.isReplayMode() || !s.isLatestData()) {
       watch = null;
       return;
     }
@@ -145,32 +153,56 @@ public final class BrownCompositeIndex extends Study {
     else if (!current.equals(watch)) watch = null;
   }
 
-  private Result publish(DataSeries s, int i, CompositeIndex.Sample v, ResearchRules config) {
+  private static AutoLevels.Bar bar(DataSeries s, int i, double raw) {
+    return new AutoLevels.Bar(raw, s.getLow(i), s.getHigh(i), s.getClose(i));
+  }
+
+  private Result publish(DataSeries s, int i, CompositeIndex.Sample v, Config config,
+                         AutoLevels history, EnumMap<Event, Long> prior) {
     put(s, i, CI, v.raw());
     put(s, i, SMA13, v.sma13());
     put(s, i, SMA33, v.sma33());
     boolean closed = s.isBarComplete(i);
+    for (var key : Evidence.values()) s.setDouble(i, key, null);
     s.setComplete(i, closed);
 
     if (!config.active() || !closed || i < CompositeIndex.FIRST + 2 || !Double.isFinite(v.raw())
         || !s.isBarComplete(i - 1) || !s.isBarComplete(i - 2)) return NONE;
     double pivot = s.getDouble(i - 1, CI, Double.NaN);
-    Event event = config.match(s.getDouble(i - 2, CI, Double.NaN), pivot, v.raw(),
-        s.getLow(i), s.getHigh(i), s.getClose(i));
-    if (event == null) return NONE;
+    Event event;
+    ResearchRules.Level zone;
+    String detail = "";
+    if (config.automatic()) {
+      var hit = history.match(bar(s, i, v.raw()));
+      if (hit == null) return NONE;
+      event = hit.event();
+      zone = hit.level();
+      detail = " · " + hit.detail();
+    } else {
+      var manual = config.manual();
+      event = manual.match(s.getDouble(i - 2, CI, Double.NaN), pivot, v.raw(),
+          s.getLow(i), s.getHigh(i), s.getClose(i));
+      if (event == null) return NONE;
+      zone = event == Event.BULLISH ? manual.support() : manual.resistance();
+    }
     boolean up = event == Event.BULLISH;
-    var zone = up ? config.support() : config.resistance();
-    String message = String.format(Locale.ROOT, "CI research v1 · %s · CI %.2f → %.2f · zone %s–%s · close %s",
-        up ? "Bullish support reclaim" : "Bearish resistance rejection",
-        pivot, v.raw(), zone.bottom(), zone.top(), s.getClose(i));
+    s.setDouble(i, Evidence.MATCH, up ? 1.0 : -1.0);
+    s.setDouble(i, Evidence.CI_LEVEL, zone.oscillator());
+    s.setDouble(i, Evidence.ZONE_LOW, (double) zone.bottom());
+    s.setDouble(i, Evidence.ZONE_HIGH, (double) zone.top());
+    String message = String.format(Locale.ROOT,
+        "CI %s · %s · level %.2f · CI %.2f → %.2f · zone %s–%s · close %s%s",
+        config.automatic() ? "Auto v1" : "research v1",
+        up ? "BUY · Bullish support reclaim" : "SELL · Bearish resistance rejection",
+        zone.oscillator(), pivot, v.raw(), zone.bottom(), zone.top(), s.getClose(i), detail);
     var style = getSettings().getMarker((up ? BULL : BEAR) + MARK);
     // Both views describe the same event. Their visibility never gates notifications.
     if (style == null || !style.isEnabled()) return new Result(event, null, null, message);
     long time = s.getStartTime(i);
     Marker panel = getSettings().is(PANEL_MARKS, true)
-        ? mark(time, v.raw(), up, style, message) : null;
+        ? mark(time, v.raw(), up, style, message, prior.get(event)) : null;
     Marker price = getSettings().is(PRICE_MARKS, true)
-        ? mark(time, up ? s.getLow(i) : s.getHigh(i), up, style, message) : null;
+        ? mark(time, up ? s.getLow(i) : s.getHigh(i), up, style, message, prior.get(event)) : null;
     return new Result(event, panel, price, message);
   }
 
@@ -179,9 +211,31 @@ public final class BrownCompositeIndex extends Study {
     if (replacement != null) addFigure(plot, replacement);
   }
 
-  private static Marker mark(long time, double value, boolean up, MarkerInfo style, String message) {
+  // The full label of a nearby same-side match would cover its predecessor.
+  // Keep the native marker and popup for every event. Zooming restores text.
+  // No later bar participates in either the event or its layout.
+  private static final class SpacedMarker extends Marker {
+    private final Long previous;
+
+    SpacedMarker(Coordinate point, Enums.Position position, MarkerInfo style, String popup, Long previous) {
+      super(point, position, style, popup);
+      this.previous = previous;
+    }
+
+    @Override public void draw(Graphics2D g, DrawContext ctx) {
+      var label = getText();
+      if (previous != null) {
+        double x = ctx.translateTimeD(previous);
+        double separation = Math.abs(ctx.translateTimeD(getTime()) - x);
+        label.setVisible(x < ctx.getBounds().getMinX() || separation >= Math.max(46, label.getWidth() + 4));
+      }
+      super.draw(g, ctx);
+    }
+  }
+
+  private static Marker mark(long time, double value, boolean up, MarkerInfo style, String message, Long previous) {
     var position = up ? Enums.Position.BOTTOM : Enums.Position.TOP;
-    var marker = new Marker(new Coordinate(time, value), position, style, message);
+    var marker = new SpacedMarker(new Coordinate(time, value), position, style, message, previous);
     marker.setTextPosition(position);
     marker.setTextValue(up ? "BUY" : "SELL");
     var text = marker.getText();

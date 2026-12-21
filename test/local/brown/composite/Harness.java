@@ -19,6 +19,7 @@ final class Harness {
     float close, low, high;
     boolean closed = true, complete;
     final EnumMap<Value, Double> values = new EnumMap<>(Value.class);
+    final EnumMap<Evidence, Double> evidence = new EnumMap<>(Evidence.class);
     final EnumSet<Value> breaks = EnumSet.noneOf(Value.class);
     final EnumSet<Event> triggered = EnumSet.noneOf(Event.class);
 
@@ -55,6 +56,7 @@ final class Harness {
   }
 
   void examples(boolean bullish, boolean bearish) {
+    settings.setValue(AUTO, false);
     settings.setValue(BULL + USE, bullish);
     settings.setValue(BEAR + USE, bearish);
     settings.setValue(BULL + TARGET, "60");
@@ -104,6 +106,11 @@ final class Harness {
       case "getLow" -> b.low;
       case "getStartTime" -> b.time;
       case "setDouble" -> {
+        if (a[1] instanceof Evidence key) {
+          if (a[2] == null) b.evidence.remove(key);
+          else b.evidence.put(key, (Double) a[2]);
+          yield null;
+        }
         if (a[2] == null) b.values.remove((Value) a[1]);
         else b.values.put((Value) a[1], (Double) a[2]);
         yield null;

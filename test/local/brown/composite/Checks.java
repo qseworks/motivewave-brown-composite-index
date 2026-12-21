@@ -9,6 +9,8 @@ public final class Checks {
     MathChecks.run();
     RuleChecks.run();
     SdkChecks.run(Path.of(args[0]));
+    AutoChecks.run();
+    DensityChecks.run();
     Preview.run(Path.of(args[1]));
     System.out.printf("%nPASS · %d checks, %d assertions%n", passed, assertions);
   }

@@ -1,22 +1,24 @@
 # Brown Composite Index for MotiveWave
 
-A standalone study for private testing. It plots Constance Brown's Composite Index (CI) and two simple averages in their own panel. **Both research directions start off.** The study has no trading or order functions.
+A private, standalone study with three lines in an automatically scaled oscillator panel. **Auto v1 shows historical BUY and SELL matches by default. Automatic notifications start off.** The study contains no order or position functions. The words BUY and SELL label research conditions for review. They carry no investment recommendation.
 
-## Try the oscillator
+## Show the study on a chart
 
-1. In MotiveWave, choose **Study → All Studies → Import** and select `BrownCompositeIndex.jar`. The source ZIP is for reading and rebuilding. [MotiveWave import instructions](https://docs.motivewave.com/knowledge-base/study/add-a-custom-study)
-2. Add **Private Studies → Brown Composite Index** to a test chart. Load at least 56 consecutive closes for all three plots. A longer history makes comparisons between RSI calculations more useful.
-3. Leave both switches off in **Research v1**. In **Display**, adjust line colors, widths, dashes, visibility and the individual latest-value indicators. The three lines share an automatically scaled axis.
-4. Open **Cursor Data** and move between past turning bars. Compare the CI at each turn, even if the turns are far apart in time. Write down any level you want to revisit. The moving averages describe the same CI at different speeds.
-5. Check the latest value again after the bar closes. With bar updates enabled, the last point is provisional. With bar updates disabled, the current point stays blank until completion.
+1. Select the chart and analysis you want. Press **⌘T** on Mac or choose **Study → All Studies**. Filter for **Brown Composite Index** and double-click the result. If it is missing, use **Import** in All Studies and select `BrownCompositeIndex.jar`. The ZIP contains source and tests. [MotiveWave import instructions](https://docs.motivewave.com/knowledge-base/study/add-a-custom-study)
+2. Click **Add**. Installing the extension makes it available to the study list. Each chart needs its own instance. Look for **Brown Composite Index · Auto v1** below price. Allow 56 closes for all three plots and at least 225 for an automatic match.
+3. In **Display**, check **Show on price chart** and **Show in Composite Index panel**. You can also change line colors, dashes, widths, visibility and axis indicators. In **Levels**, each direction has its own **Confirmation marker** style and visibility control. Scroll down to see SELL.
+4. For automatic levels, leave **Detect recurring CI turns and price zones** on and both **Manual** boxes off. For only the three oscillator lines, uncheck detection and both manual boxes. If a manual box is selected, it takes priority over automatic detection for the entire study.
+5. Use **Cursor Data** to compare values at earlier turns. The study exports the three plots and, on a match, its direction (+1 BUY, −1 SELL), CI reference and price-zone edges. Hovering a marker gives the turn, zone, close and, for Auto, historical pivot ages and retracement ratios. Times and bar sizes follow the chart.
 
-The build and tests never import the JAR, start MotiveWave or edit charts, preferences or extension folders.
+If the panel is present but no match is visible, check the mode in its title, history length, display and direction checkboxes and whether the bar has closed. Some periods have no qualifying bars. On a crowded chart, zoom in horizontally to separate repeated markers. The build scripts do not install the JAR or edit a chart.
 
-## Reading the panel
+## What comes from Brown
 
-Plain RSI describes the balance of recent gains and losses on a 0–100 scale. CI adds the **change in the slower RSI** to a smoothed fast RSI. It can move below zero or above 100. A visible swing can recur near the middle of its range. There are no fixed 30/70 bands, automated levels or automatic divergence calls.
+Plain RSI measures the balance of recent gains and losses on a 0–100 scale. CI adds the **change in the slower RSI** to a smoothed fast RSI. It can move below zero or above 100. There are no forced axis limits, universal 30/70 bands, automatic divergence calls or horizontal levels.
 
-Brown's Figure 5.2 pairs a recurring oscillator turn with independently assessed price support. To explore that idea, identify the oscillator level from earlier turns and the price zone separately, before the next test. The study never infers such a level, reads a drawing or calculates a Fibonacci zone.
+- In *The Thirty-Second Jewel*, chapter 5, printed pp. 59–60 (PDF pp. 91–92), Brown describes the Composite Index and its two simple averages. The study uses the formula below.
+- Figure 5.1 on p. 61 (PDF p. 93) addresses divergence separately. On p. 62 (PDF p. 94) Brown discusses recurring turns within the oscillator range and corroboration on the price chart. Figure 5.2 on p. 63 (PDF p. 95) illustrates Fibonacci support on the monthly India BSE 30 chart.
+- The two research modes below translate that context into explicit, testable conditions. **The thresholds, price swing algorithm, resistance mirror, close timing, labels and alert rules are implementation choices.** The book gives no mechanical detection specification for these marks. Neither mode reads chart drawings, chooses a trading position or changes the three lines.
 
 ## Published calculation
 
@@ -57,30 +59,34 @@ For change `d`, gain is `max(d,0)` and loss is `max(−d,0)`. The first close es
 | Earliest possible three-point turn | 26 | 25 |
 | CI SMA 13 | 36 | 35 |
 | CI SMA 33 | 56 | 55 |
+| Earliest possible Auto v1 match | 225 | 224 |
 
-An invalid close (NaN or infinity) clears all three values and restarts the count on the next finite close. A finite zero or negative price is valid. A time gap with no bar, including a weekend, adds no sample. The next finite price jump counts as a single change. An invalid high or low blocks the optional setup for that bar and leaves the close-based plots alone.
+An invalid close (NaN or infinity) clears all three values and restarts the count on the next finite close. A finite zero or negative price is valid. A time gap with no bar, including a weekend, adds no sample. The next finite price jump counts as a single change. An invalid high or low blocks that bar’s reaction and leaves the close-based plots alone. Auto requires 202 consecutive completed, finite CI samples with finite high, low and close satisfying low ≤ close ≤ high. A bad range or incomplete bar breaks this history. An invalid close also restarts Wilder seeding. The study requests 225 history bars from MotiveWave. Raw CI and both averages still start at the earlier boundaries above.
 
 The same ordered closes yield the same results on reload. Ticks on a forming bar replace its preview. Earlier completed values stay unchanged when new bars arrive. Inserting earlier history changes the RSI seed, so a full recalculation can change values. Compare platforms using the same starting history, bar type, session and closes.
 
-## Optional BUY and SELL marks
+## Automatic levels and BUY / SELL marks
 
-The marks appear on completed bars only. With the research directions off, the panel shows the oscillator and its averages alone.
+### Auto v1 reference construction
 
-- **BUY** sits below the low of the confirmation bar and below the corresponding CI value.
-- **SELL** sits above the high of the confirmation bar and above the corresponding CI value.
-- **Display → BUY / SELL marks** lets you show either location or both. Both locations are selected initially. Visibility alone never arms a setup. You can review historical marks with platform notifications off.
+Let `t` be the completed confirmation bar. The possible CI pivot is `t−1`. Construct all historical references solely from the **200 completed bars t−201 through t−2**, inclusive. A new reference window is evaluated for each bar. The pivot and confirmation bar cannot create or change their own reference set.
 
-### Configure the levels
+1. **Recurring CI level.** Look for two prior troughs for BUY, or two prior peaks for SELL. A trough must be strictly lower than both immediate neighbors, a peak strictly higher. Both neighbors must be inside the reference window. Separate the two pivots by at least five bars, and the newer pivot from `t−1` by at least five. The two values must differ by at most six CI points. Their midpoint must lie within the central 60% of the window's CI range, from `min + 0.2 × (max − min)` through `max − 0.2 × (max − min)`. The CI at `t−1` must be within **±3 points** of that midpoint. Prefer the most recent qualifying pair, comparing the newer date first and then the older date.
+2. **Independent price swings.** A swing high must exceed the highs on each of the two bars on either side, and a swing low must undercut all four lows. This takes two completed right-hand bars inside the window. Ignore ties for that extremum and skip a bar that qualifies as both. For support, pair the latest swing low with the next swing high and require a positive rise. For resistance, pair the latest swing high with the next swing low and require a decline. A new same-side start replaces an unpaired start. Consume the start on the next opposite pivot. Keep the last 12 completed legs in the relevant direction.
+3. **Price zone.** For each leg calculate `end − ratio × (end − start)` at 38.2%, 50%, 61.8% and 78.6%. The 50% level is a conventional midpoint. Let `V` be the simple mean of the last 14 true ranges ending at `t−2`, using `max(high, prior close) − min(low, prior close)`. Require positive V. Take two distinct legs at **different ratios** whose prices differ by at most `0.30 × V`. Subtract `0.10 × V` from the lower value and add it to the upper one. Use the SDK's float precision for both edges and reject a collapsed or nonfinite zone.
+4. **Validity and selection.** For support, `t−2` must close above the zone, with no close below its bottom from the newer swing end's confirmation (end + 2) through `t−2`. For resistance, reverse those conditions. Examine leg pairs newest first, then the ratios in the order listed, newer leg first. Use the first qualifying zone that also passes the reaction on `t`. All candidates use price only. The bar at `t−1` is reserved for the CI pivot. No price reaction on it substitutes for the one required on `t`.
+5. **Final check.** Apply the common confirmation table below. Each reference expires as it leaves the rolling window. There is no unconfirmed setup carried into the next bar. A historical match does not move as the window advances.
 
-**Research v1** is an original test rule inspired by the context in Figure 5.2. Brown's published calculation ends with the three plots. The thresholds, timing, validation and conditions below are implementation choices. A marker records a match for review. It carries no investment recommendation.
+**Synthetic example.** Suppose two prior troughs at 39 and 41 meet the spacing rule and the CI range is −20 to 120. The reference is 40. A rise from 90 to 110 retraces halfway to 100. Another from 93.82 to 110 retraces 61.8% to about 100. With V about 2.07 the zone is approximately 99.79–100.21. Given an intact zone and an earlier close above it, CI 50 → 40 → 45 plus a final low of 100 and close of 101 gives BUY on the last bar. A low of 99 passes through the far edge and fails. Reflecting prices around 100 and CI around 50 gives CI 50 → 60 → 55, a high of 100 and a close of 99, a SELL on the last bar with a mirrored resistance history.
 
-1. In **Research v1**, explicitly enable **BUY · Bullish support**, **SELL · Bearish resistance** or both. Each enabled side needs a recurring CI level, price-zone low and price-zone high. Enter plain signed decimals with a point, such as `102.70`. A blank is missing. An explicit zero is allowed.
-2. Set the shared **CI tolerance** in oscillator points. The initial value is ±1.0. Zero requires equality at full precision. Use a tolerance suited to the precision of the values you recorded.
-3. Check the panel title after applying. It names the active directions. **Research off** plus a reason means both sides are disabled until the enabled entries are valid. Low must be strictly below high at the SDK's float precision. CI levels can range from −100 to 200, the algebraic limits of the formula. Tolerance can range from 0 to 300. These are input checks only. The plots have no clamp.
-4. To receive a platform notification, configure the corresponding research event under **Signals**. Each direction has a marker control for its shape, color, size and visibility. Both views share a single event. Hiding the marker leaves an enabled event available. Turn the direction off to stop matching.
-5. Recheck saved levels after changing the instrument, session or bar size. They are absolute values in the current chart's units. Turn both switches off for the pure oscillator.
+### Manual v1
 
-### Exact conditions at the close of bar t
+1. In **Levels**, select **Manual · Support reclaim**, **Manual · Resistance rejection**, or both. **Either side overrides Auto completely.** For each enabled side enter a recurring CI level selected from prior turns, price zone low and price zone high assessed independently. Enter signed decimals with a point, such as `102.70`. Zero is allowed. Manual levels can come from your own prior analysis and are applied to all loaded bars.
+2. Set **CI tolerance** in oscillator points. The manual default is ±1.0. Zero requires equality at full precision. It does not change the automatic ±3 rule.
+3. The panel says **Research v1** with its active directions, or **Research off** plus a reason. Invalid or blank enabled inputs disable both sides, including automatic fallback. Low must be strictly below high at float precision. Allowed CI level inputs range from −100 to 200, tolerance from 0 to 300. These checks do not clamp the plots.
+4. Recheck manual levels after changing symbol, session or interval. A level chosen after seeing later data introduces hindsight into a manual historical review. Turn both manual switches off to resume Auto when detection is checked.
+
+### Confirmation in either mode at the close of bar t
 
 Let `L`, `P` and `N` be the raw CI on bars `t−2`, `t−1` and `t`. All three must be finite and complete. The middle value `P` must be within the selected side's CI tolerance, inclusive.
 
@@ -91,11 +97,17 @@ Let `L`, `P` and `N` be the raw CI on bars `t−2`, `t−1` and `t`. All three m
 | Close of `t` | Strictly above zone high | Strictly below zone low |
 | Marker on `t` | Green **BUY** under the bar and CI | Red **SELL** over the bar and CI |
 
-A plateau, a touch on a different bar, an excursion through the far edge, or a close on the boundary fails. Nothing carries forward. Each new bar needs a fresh three-point turn and its own price test. The marker sits on the confirmation bar, one bar after the middle point. Both averages are informational and need not be available yet.
+A plateau, a touch on a different bar, an excursion through the far edge, or a close on the boundary fails. Nothing carries forward. Each new bar needs a fresh three-point turn and its own price test. The marker sits on the confirmation bar, one bar after the middle point. The averages are informational. A manual setup can qualify before either average is available.
 
-Historical loads and replay can show markers under the current settings. They never send notifications. A live event requires the study to observe the unfinished latest bar under the same configuration, then receive a completed `onBarClose` callback outside loading and replay, with the platform signal enabled. No prior observation of the open bar or an incomplete final callback can therefore leave a marker without a notification. Repeated callbacks are suppressed by the SDK trigger flag and the last sent start time in this study instance. Bars sharing a start time can produce at most one notification. There is no persistent alert log. Corrections can change historical markers. They cannot retract an already delivered event.
+### Display and notifications
 
-### Annotated synthetic example
+**Display → BUY / SELL marks** controls visibility on the price chart and the CI panel independently. Each side's **Confirmation marker** controls shape, size, color and visibility on both. Each event retains its triangle by default. At dense zoom repeated same-direction text is hidden when horizontal separation from the prior same-side event is below the greater of 46 drawing units and the label width plus four. Zooming in restores text. Data, timing, popups and notifications are independent of text spacing.
+
+For automatic notifications, check **Levels → Allow auto alerts configured in Signals** and configure the desired events under **Signals**. For manual notifications, enable valid manual directions and configure **Signals**. Hiding a marker alone leaves configured alerts available. For no matches or study notifications, turn off automatic detection and both manual directions.
+
+Historical loads and replay can show markers under the current settings. They never send notifications. A live event requires observation of the unfinished latest bar under the same configuration, followed by a completed `onBarClose` callback outside loading and replay, with the platform signal enabled. A marker can appear without a notification if the open bar or close callback was missed. The SDK trigger flag and last sent start time suppress duplicates within this instance. Bars sharing a start time can produce at most one notification. There is no persistent alert log. Changes to input history and settings can revise earlier markers. An already delivered event cannot be retracted.
+
+### Annotated manual example
 
 ![Synthetic price and CI panels showing SELL on bar 103 and BUY on bar 131](docs/preview.png)
 
@@ -121,12 +133,12 @@ The default build compiles the study for Java 25, packages it, then runs the tes
 - The script uses `JAVA_HOME`, Homebrew OpenJDK on Apple silicon, or the JDK on `PATH`. The default `MW_HOME` is `/Applications/MotiveWave.app/Contents`. Set `MW_SDK` to override the path to `mwave_sdk.jar`. Full tests also use the local application support libraries under `Java` and `javafx`. Set `MW_RUNTIME` to override that classpath.
 - The installed SDK lacks the nested-class metadata used by `javac` for nested enum names. The build detects this and adjusts those names in temporary source copies. The SDK and original files stay unchanged.
 - The package contains only the study and its helper classes. No SDK, test classes, external services, broker connections or account inputs are required inside the study.
-- This version was built with OpenJDK 26.0.2.1 using `--release 25` against the installed MotiveWave 7.1.7 SDK (class-file major 69). The installed app bundles a Java 27 runtime. The headless tests use OpenJDK and never launch that app. The verification run passed 41 checks, including label placement, visibility and duplicate suppression for both views.
+- This version was built with OpenJDK 26.0.2.1 using `--release 25` against the installed MotiveWave 7.1.7 SDK (class-file major 69). The installed app bundles a Java 27 runtime. The headless tests use OpenJDK and never launch that app. The verification run passed 53 checks with 254,030 assertions, including both views, alert suppression, an exact first-eligible match at close 225 and 700 growing prefixes. Previously completed evidence was checked at every step and again after replacing future bars. These are correctness checks only.
 - Tests cover a known RSI series, an independent weighted calculation, all warmup boundaries, signs, missing input, average windows, replay, bar replacements, historical corrections, signal gating, pane descriptors and image rendering. The numerical checks use a tolerance of `2 × 10⁻¹⁰` points against matching input precision.
-- Headless tests use the real SDK study, descriptor, settings-base and drawing classes. Synthetic data and context proxies replace the chart. A tiny test-only `Settings` wrapper avoids the running app's theme dependency. It is excluded from the JAR. Actual GUI import, chart rendering, comparison with a live native RSI, broker data and end-to-end notification delivery remain unverified.
+- Headless tests use the real SDK study, descriptor, settings-base and drawing classes. Synthetic data and context proxies replace the chart. A tiny test-only `Settings` wrapper avoids the running app's theme dependency. It is excluded from the JAR. The installed extension was separately tested on an actual daily ETH/USDT chart in MotiveWave 7.1.7. Automatic marks appeared in both views. The chart showed no marks with all detection off and displayed a warning for incomplete manual fields. Valid manual settings produced both directions. The extension reload used the SDK update mechanism. The import wizard, a live native-RSI comparison and external notification delivery were not tested.
 
 ## Sources
 
-- Constance M. Brown, *The Thirty-Second Jewel*, chapter 5, printed pages 59–63, especially Figure 5.2. The implementation uses the mathematical description. No book pages or example program are included.
+- Constance M. Brown, *The Thirty-Second Jewel*, chapter 5, printed pages 59–63, PDF pages 91–95, especially the discussion on p. 62 and Figure 5.2 on p. 63. The implementation uses the mathematical description. No book pages or example program are included.
 - J. Welles Wilder Jr., *New Concepts in Technical Trading Systems* (1978). See also the [Wilder calculation and seed at StockCharts](https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-indicators/relative-strength-index-rsi) and MotiveWave's [Relative Strength Index](https://docs.motivewave.com/studies/q-r#relative-strength-index-rsi) and [Smoothed Moving Average](https://docs.motivewave.com/studies/s-t#smoothed-moving-average).
 - MotiveWave [SDK guide](https://www.motivewave.com/sdk/MotiveWave_SDK_Programming_Guide.md), [SDK document directory](https://motivewave.com/llms.txt), [Study API](https://www.motivewave.com/sdk/api/study.md), [Common API](https://www.motivewave.com/sdk/api/common.md), [Descriptors](https://www.motivewave.com/sdk/api/common.desc.md) and [Drawing API](https://www.motivewave.com/sdk/api/draw.md).

@@ -12,6 +12,13 @@ import static local.brown.composite.ResearchRules.Event.*;
 /** Settings and native plot definitions. Only the three oscillator values scale the pane. */
 final class StudySettings {
   enum Value { CI, SMA13, SMA33 }
+  enum Evidence { MATCH, CI_LEVEL, ZONE_LOW, ZONE_HIGH }
+  static final String AUTO = "auto.levels", AUTO_NOTIFY = "auto.notify";
+  record Config(ResearchRules manual, boolean automatic, boolean notifications) {
+    boolean active() { return automatic || manual.active(); }
+    boolean canNotify() { return automatic ? notifications : manual.active(); }
+    String status() { return automatic ? "Auto v1" : manual.status(); }
+  }
 
   static final String BULL = "bull", BEAR = "bear", TOLERANCE = "tolerance";
   static final String USE = ".use", TARGET = ".target", LOW = ".low", HIGH = ".high", MARK = ".mark";
@@ -31,23 +38,29 @@ final class StudySettings {
     rd.setTopInsetPixels(18);
     rd.setBottomInsetPixels(18);
 
-    var marks = display.addGroup("BUY / SELL marks");
+    var marks = display.addGroup("BUY / SELL marks · see Levels for setup");
     marks.addRow(new BooleanDescriptor(PRICE_MARKS, "Show on price chart", true));
     marks.addRow(new BooleanDescriptor(PANEL_MARKS, "Show in Composite Index panel", true));
-    marks.addRow(new LabelDescriptor("Enable a direction and enter levels in Research v1 first."));
+    rd.exportValue(new ValueDescriptor(Evidence.MATCH, v -> v instanceof Number n ?
+        (n.doubleValue() > 0 ? "BUY" : "SELL") : "—", "Match (+1 BUY, −1 SELL)"));
+    rd.exportValue(new ValueDescriptor(Evidence.CI_LEVEL, StudySettings::format, "Matched CI level"));
+    rd.exportValue(new ValueDescriptor(Evidence.ZONE_LOW, StudySettings::price, "Matched zone low"));
+    rd.exportValue(new ValueDescriptor(Evidence.ZONE_HIGH, StudySettings::price, "Matched zone high"));
     rd.setPricePlotRequired(true);
     rd.getPricePlot().setShowLabel(false);
 
-    var research = sd.addTab("Research v1");
-    var main = research.addGroup("Optional · same confirmation bar");
-    main.addRow(new LabelDescriptor("Enter all three levels for each enabled side. Use decimal points."));
-    main.addRow(new LabelDescriptor("Invalid entries disable both sides. Check the panel title."));
+    var research = sd.addTab("Levels");
+    var auto = research.addGroup("Auto v1 · 225 bars minimum");
+    auto.addRow(new BooleanDescriptor(AUTO, "Detect recurring CI turns and price zones", true));
+    var alerts = new BooleanDescriptor(AUTO_NOTIFY, "Allow auto alerts configured in Signals", false);
+    alerts.setAllowUserDefaults(false);
+    auto.addRow(alerts);
+    sd.addDependency(new EnabledDependency(AUTO, AUTO_NOTIFY));
+    var main = research.addGroup("Manual v1 · either side overrides Auto · fill all three fields");
     main.addRow(new DoubleDescriptor(TOLERANCE, "CI tolerance (± points)", DEFAULT_TOLERANCE, 0, 300, 0.1));
     sd.addDependency(EnabledDependency.or(List.of(BULL + USE, BEAR + USE), TOLERANCE));
-    side(sd, research, BULL, "BUY · Bullish support", "Low inside zone, close above it", 0x159675);
-    side(sd, research, BEAR, "SELL · Bearish resistance", "High inside zone, close below it", 0xD84862);
-    research.addGroup("Notifications").addRow(new LabelDescriptor(
-        "Set alerts on the Signals tab. History and replay show markers only."));
+    side(sd, research, BULL, "BUY · Bullish support", "Support reclaim", 0x159675);
+    side(sd, research, BEAR, "SELL · Bearish resistance", "Resistance rejection", 0xD84862);
     rd.declareSignal(BULLISH, "Bullish CI turn + support reclaim · research v1");
     rd.declareSignal(BEARISH, "Bearish CI turn + resistance rejection · research v1");
   }
@@ -70,18 +83,24 @@ final class StudySettings {
         ? String.format(Locale.ROOT, "%.2f", n.doubleValue()) : "—";
   }
 
+  private static String price(Object value) {
+    return value instanceof Number n && Double.isFinite(n.doubleValue())
+        ? Float.toString(n.floatValue()) : "—";
+  }
+
   private static void side(SettingsDescriptor sd, SettingTab tab, String id, String title,
                            String condition, int rgb) {
     var group = tab.addGroup(title);
-    var enable = new BooleanDescriptor(id + USE, "Enable · " + condition, false);
+    var enable = new BooleanDescriptor(id + USE, "Manual · " + condition, false);
     enable.setAllowUserDefaults(false);
     group.addRow(enable);
     group.addRow(field(id + TARGET, "Recurring CI level"));
-    group.addRow(field(id + LOW, "Price zone low"), field(id + HIGH, "High"));
+    group.addRow(field(id + LOW, "Price zone low"));
+    group.addRow(field(id + HIGH, "Price zone high"));
     var color = new Color(rgb);
     group.addRow(new MarkerDescriptor(id + MARK, "Confirmation marker", Enums.MarkerType.TRIANGLE,
         Enums.Size.SMALL, color, color.darker(), true, true));
-    sd.addDependency(new EnabledDependency(id + USE, id + TARGET, id + LOW, id + HIGH, id + MARK));
+    sd.addDependency(new EnabledDependency(id + USE, id + TARGET, id + LOW, id + HIGH));
   }
 
   private static StringDescriptor field(String key, String label) {
@@ -91,11 +110,12 @@ final class StudySettings {
     return d;
   }
 
-  static ResearchRules rules(SettingsBase settings) {
+  static Config rules(SettingsBase settings) {
     if (!settings.is(BULL + USE, false) && !settings.is(BEAR + USE, false))
-      return ResearchRules.OFF;
-    return ResearchRules.parse(inputs(settings, BULL), inputs(settings, BEAR),
+      return new Config(ResearchRules.OFF, settings.is(AUTO, true), settings.is(AUTO_NOTIFY, false));
+    var manual = ResearchRules.parse(inputs(settings, BULL), inputs(settings, BEAR),
         settings.getDouble(TOLERANCE, DEFAULT_TOLERANCE));
+    return new Config(manual, false, false);
   }
 
   private static ResearchRules.Inputs inputs(SettingsBase s, String id) {

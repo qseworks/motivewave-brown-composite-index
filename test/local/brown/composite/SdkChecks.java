@@ -22,7 +22,7 @@ final class SdkChecks {
     test("Every prefix agrees with a reload, including next-bar opens", SdkChecks::prefixes);
     test("Prepend, retained completion flags, correction, shrink and new series", SdkChecks::history);
     test("Price gap continues, invalid close clears stale values and breaks paths", SdkChecks::gap);
-    test("Both directions off by default, unchanged plots when enabled", SdkChecks::off);
+    test("Explicit oscillator-only mode, unchanged plots when enabled", SdkChecks::off);
     test("Incomplete or invalid settings visible, safe, reversible", SdkChecks::invalid);
     test("Same-bar markers require three completed CI values", SdkChecks::needed);
     test("Bullish confirmation on close only, never on pivot", () -> live(true));
@@ -64,7 +64,7 @@ final class SdkChecks {
   private static void marks() {
     var h = new Harness(157);
     h.load();
-    check(h.priceMarks().isEmpty() && h.markers().isEmpty(), "marks active by default");
+    check(h.priceMarks().isEmpty() && h.markers().isEmpty(), "auto mark during warmup");
     h.examples(true, true);
     h.study.onSettingsUpdated(h.ctx);
     check(h.study.getRuntimeDescriptor().isPricePlotRequired(), "price figures not routed");
@@ -141,7 +141,7 @@ final class SdkChecks {
       int entries = 0;
       for (var entry : file.stream().toList()) {
         if (entry.isDirectory() || entry.getName().equals("META-INF/MANIFEST.MF")) continue;
-        check(entry.getName().matches("local/brown/composite/(BrownCompositeIndex|CompositeIndex|ResearchRules|StudySettings)(\\$\\w+)?\\.class"),
+        check(entry.getName().matches("local/brown/composite/(BrownCompositeIndex|CompositeIndex|ResearchRules|AutoLevels|StudySettings)(\\$\\w+)?\\.class"),
             "unexpected package entry " + entry.getName());
         try (var in = file.getInputStream(entry)) {
           byte[] bytes = in.readNBytes(8);
@@ -158,7 +158,7 @@ final class SdkChecks {
     var h = new Harness(0);
     var header = h.study.getHeader();
     check(!header.overlay() && !header.studyOverlay() && !header.strategy() && header.signals(), "study type");
-    check(header.barUpdatesByDefault() && h.study.getMinBars() == 56, "bar defaults");
+    check(header.barUpdatesByDefault() && h.study.getMinBars() == 225, "bar defaults");
     var rd = h.study.getRuntimeDescriptor();
     var plot = rd.getDefaultPlot();
     check(rd.getRangeKeys().equals(List.of(CI,SMA13,SMA33)), "range keys");
@@ -166,7 +166,7 @@ final class SdkChecks {
         && plot.getMinTopValue() == null && plot.getMaxBottomValue() == null, "clamp");
     check(plot.getHorizontalLines().isEmpty() && plot.getGuides().isEmpty(), "extra levels");
     check(rd.getSignals().size() == 2 && plot.getPaths().size() == 3
-        && plot.getIndicators().size() == 3 && rd.getExportedValues().size() == 3, "native outputs");
+        && plot.getIndicators().size() == 3 && rd.getExportedValues().size() == 7, "native outputs");
     check(rd.getPricePlot().getPaths().isEmpty(), "uses price plot");
     near(plot.getMinTick(), .01);
     var colors = new HashSet<Integer>();
@@ -300,6 +300,7 @@ final class SdkChecks {
   private static void off() {
     var h = new Harness(157);
     var base = new Harness(157);
+    base.settings.setValue(AUTO, false);
     h.examples(false,false);
     base.load();
     h.load();
@@ -393,7 +394,13 @@ final class SdkChecks {
       }
       h.tick();
       h.close();
-      check(h.markers().isEmpty() && h.sent.isEmpty(), "mismatch " + change);
+      check(h.last().evidence.isEmpty() && h.sent.isEmpty(), "mismatch " + change);
+      if (change == 2) {
+        // Switching from BUY to SELL during the preview rebuilds the prefix.
+        // Only the earlier, historical SELL at index 102 should be drawn.
+        check(h.markers().size() == 1 && h.markers().getFirst().getTime() == h.bars.get(102).time,
+            "wrong-side change left incorrect historical marks");
+      } else check(h.markers().isEmpty(), "unexpected historical mark");
     }
     var h = pending(true);
     h.last().low = 103.5f;
