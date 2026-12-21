@@ -1,6 +1,8 @@
 # Brown Composite Index for MotiveWave
 
-A private, standalone study with three lines in an automatically scaled oscillator panel. **Auto v1 shows historical BUY and SELL matches by default. Automatic notifications start off.** The study contains no order or position functions. The words BUY and SELL label research conditions for review. They carry no investment recommendation.
+This work was inspired by **Constance Brown** and her discussion of the Composite Index in *The Thirty-Second Jewel*, chapter 5. Her example in Figure 5.2 inspired the comparison of recurring oscillator turns with independent price support. The automatic level detection and BUY/SELL rules are original research features of this study.
+
+This standalone study plots three lines in an automatically scaled oscillator panel. **Auto v1 shows historical BUY and SELL matches by default. Automatic notifications start off.** The study contains no order or position functions. The words BUY and SELL label research conditions for review. They carry no investment recommendation.
 
 ## Show the study on a chart
 
