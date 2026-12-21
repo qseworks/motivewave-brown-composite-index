@@ -15,6 +15,7 @@ final class StudySettings {
 
   static final String BULL = "bull", BEAR = "bear", TOLERANCE = "tolerance";
   static final String USE = ".use", TARGET = ".target", LOW = ".low", HIGH = ".high", MARK = ".mark";
+  static final String PANEL_MARKS = "marks.panel", PRICE_MARKS = "marks.price";
   static final double DEFAULT_TOLERANCE = 1.0;
 
   static void define(SettingsDescriptor sd, RuntimeDescriptor rd) {
@@ -30,14 +31,21 @@ final class StudySettings {
     rd.setTopInsetPixels(18);
     rd.setBottomInsetPixels(18);
 
+    var marks = display.addGroup("BUY / SELL marks");
+    marks.addRow(new BooleanDescriptor(PRICE_MARKS, "Show on price chart", true));
+    marks.addRow(new BooleanDescriptor(PANEL_MARKS, "Show in Composite Index panel", true));
+    marks.addRow(new LabelDescriptor("Enable a direction and enter levels in Research v1 first."));
+    rd.setPricePlotRequired(true);
+    rd.getPricePlot().setShowLabel(false);
+
     var research = sd.addTab("Research v1");
     var main = research.addGroup("Optional · same confirmation bar");
     main.addRow(new LabelDescriptor("Enter all three levels for each enabled side. Use decimal points."));
     main.addRow(new LabelDescriptor("Invalid entries disable both sides. Check the panel title."));
     main.addRow(new DoubleDescriptor(TOLERANCE, "CI tolerance (± points)", DEFAULT_TOLERANCE, 0, 300, 0.1));
     sd.addDependency(EnabledDependency.or(List.of(BULL + USE, BEAR + USE), TOLERANCE));
-    side(sd, research, BULL, "Bullish · support", "Low inside zone, close above it", 0x159675);
-    side(sd, research, BEAR, "Bearish · resistance", "High inside zone, close below it", 0xD84862);
+    side(sd, research, BULL, "BUY · Bullish support", "Low inside zone, close above it", 0x159675);
+    side(sd, research, BEAR, "SELL · Bearish resistance", "High inside zone, close below it", 0xD84862);
     research.addGroup("Notifications").addRow(new LabelDescriptor(
         "Set alerts on the Signals tab. History and replay show markers only."));
     rd.declareSignal(BULLISH, "Bullish CI turn + support reclaim · research v1");

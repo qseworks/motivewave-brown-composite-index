@@ -72,9 +72,11 @@ final class Harness {
   void update() { study.onDataSeriesUpdated(ctx); }
   void tick() { study.onBarUpdate(ctx); }
   void close() { last().closed = true; study.onBarClose(ctx); }
-  List<Marker> markers() {
+  List<Marker> markers() { return marks(com.motivewave.platform.sdk.study.Plot.DEFAULT); }
+  List<Marker> priceMarks() { return marks(com.motivewave.platform.sdk.study.Plot.PRICE); }
+  private List<Marker> marks(String plot) {
     List<Marker> result = new ArrayList<>();
-    for (Object item : study.getFigures()) result.add((Marker) item);
+    for (Object item : study.getFigures(plot)) result.add((Marker) item);
     return result;
   }
 

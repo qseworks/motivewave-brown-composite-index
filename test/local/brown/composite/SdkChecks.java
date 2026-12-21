@@ -39,7 +39,8 @@ final class SdkChecks {
       h.settings.setValue(BULL + MARK, hidden);
       h.study.onSettingsUpdated(h.ctx);
       h.close();
-      check(h.markers().isEmpty() && h.sent.size() == 1, "marker toggle mixed with notifications");
+      check(h.markers().isEmpty() && h.priceMarks().isEmpty() && h.sent.size() == 1,
+          "marker toggle mixed with notifications");
     });
     test("Replacement SDK wrapper preserves an observed live close", () -> {
       var h = pending(false);
@@ -55,6 +56,81 @@ final class SdkChecks {
       check(historical.sent.isEmpty() && h.markers().size() == 1, "leaked watch across series");
     });
     test("Corrected bar removes the prior marker without a second notification", SdkChecks::correction);
+    test("BUY below support bar, SELL above resistance bar with matching CI marks", SdkChecks::marks);
+    test("Independent price and CI display controls preserve data and signals", SdkChecks::visibility);
+    test("Both views replace, suppress and remove marks together", SdkChecks::markLifecycle);
+  }
+
+  private static void marks() {
+    var h = new Harness(157);
+    h.load();
+    check(h.priceMarks().isEmpty() && h.markers().isEmpty(), "marks active by default");
+    h.examples(true, true);
+    h.study.onSettingsUpdated(h.ctx);
+    check(h.study.getRuntimeDescriptor().isPricePlotRequired(), "price figures not routed");
+    check(h.priceMarks().size() == 2 && h.markers().size() == 2, "missing marks");
+    for (int k = 0; k < 2; k++) {
+      boolean up = k == 1;
+      var bar = h.bars.get(up ? 130 : 102);
+      var price = h.priceMarks().get(k);
+      var panel = h.markers().get(k);
+      check(price != panel && price.getTime() == bar.time && panel.getTime() == bar.time,
+          "wrong time or sharing figure instances");
+      near(price.getValue(), up ? bar.low : bar.high);
+      near(panel.getValue(), bar.ci());
+      for (var mark : List.of(price, panel)) {
+        check((up ? "BUY" : "SELL").equals(mark.getText().getText()), "missing label");
+        check(mark.getPosition().name().equals(up ? "BOTTOM" : "TOP"), "direction");
+        check(mark.getTextPosition() == mark.getPosition(), "text on wrong side");
+        check(mark.getText().isShowOutline() && mark.getText().getBackground() != null,
+            "blank label background");
+      }
+    }
+    check(h.sent.isEmpty(), "alerts during historical render");
+  }
+
+  private static void visibility() {
+    for (boolean panel : List.of(true, false)) for (boolean price : List.of(true, false)) {
+      var h = pending(true);
+      var plots = h.last().values.clone();
+      h.settings.setValue(PANEL_MARKS, panel);
+      h.settings.setValue(PRICE_MARKS, price);
+      h.study.onSettingsUpdated(h.ctx);
+      h.tick();
+      check(h.priceMarks().isEmpty() && h.markers().isEmpty(), "provisional mark");
+      h.close();
+      h.close();
+      check(h.markers().size() == (panel ? 1 : 0), "panel toggle");
+      check(h.priceMarks().size() == (price ? 1 : 0), "price toggle");
+      check(h.sent.size() == 1 && h.last().values.equals(plots), "display changed data or alert");
+      h.settings.setValue(PRICE_MARKS, false);
+      h.settings.setValue(PANEL_MARKS, false);
+      h.study.onSettingsUpdated(h.ctx);
+      check(h.priceMarks().isEmpty() && h.markers().isEmpty(), "stale mark after hiding");
+    }
+  }
+
+  private static void markLifecycle() {
+    var h = pending(false);
+    h.replay = true;
+    h.close();
+    h.update();
+    h.study.recalculate(h.ctx);
+    h.close();
+    check(h.priceMarks().size() == 1 && h.markers().size() == 1 && h.sent.isEmpty(), "replay");
+    h.last().high = 104.0f;
+    h.close();
+    check(h.priceMarks().isEmpty() && h.markers().isEmpty(), "stale mark after correction");
+    h.last().high = 104.4f;
+    h.close();
+    check(h.priceMarks().size() == 1 && h.markers().size() == 1, "missing restored match");
+    h.settings.setValue(BEAR + TARGET, "");
+    h.study.onSettingsUpdated(h.ctx);
+    check(h.markers().isEmpty() && h.priceMarks().isEmpty(), "invalid setup left marks");
+    h.examples(true,true);
+    h.update();
+    h.study.clearState();
+    check(h.markers().isEmpty() && h.priceMarks().isEmpty(), "markers survived clearState");
   }
 
   private static void archive(Path jar) {

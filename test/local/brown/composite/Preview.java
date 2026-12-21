@@ -17,7 +17,8 @@ import static local.brown.composite.StudySettings.Value.*;
 
 /** A synthetic illustration drawn from the SDK's plot map and actual Marker figures. */
 final class Preview {
-  static final int WIDTH = 1340, HEIGHT = 720, LEFT = 86, RIGHT = 1212, FIRST = 55, LAST = 156;
+  static final int PRICE_HEIGHT = 260;
+  static final int WIDTH = 1340, HEIGHT = 720 + PRICE_HEIGHT, LEFT = 86, RIGHT = 1212, FIRST = 55, LAST = 156;
   static final Color INK = new Color(0x14283E), MUTED = new Color(0x4C6379);
   private final BufferedImage canvas = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
   private final Graphics2D g = canvas.createGraphics();
@@ -57,6 +58,9 @@ final class Preview {
     line(CI, "Composite Index", 44);
     line(SMA13, "13-bar average", 296);
     line(SMA33, "33-bar average", 537);
+    prices();
+    drawMarks(true);
+    g.translate(0, PRICE_HEIGHT);
     text("CI points", 42, 144, 15, MUTED, false);
     text("Bar 157", 1236, 144, 15, MUTED, false);
     for (int v = -25; v <= 125; v += 25) {
@@ -97,28 +101,10 @@ final class Preview {
       text(format(value), 1237, py + 6, 17, Color.WHITE, true);
     }
 
-    var defaults = Harness.proxy(Defaults.class, (name, args) -> switch (name) {
-      case "getTextColor", "getLineColor" -> INK;
-      default -> throw new AssertionError(name);
-    });
-    var draw = Harness.proxy(DrawContext.class, (name, args) -> switch (name) {
-      case "getDefaults" -> defaults;
-      case "getDataContext" -> h.ctx;
-      case "getBounds" -> new Rectangle(LEFT, 150, RIGHT - LEFT, 360);
-      case "isSelected" -> false;
-      default -> throw new AssertionError(name);
-    });
-    for (var marker : h.markers()) {
-      int i = index(marker), px = x(i), py = y(marker.getValue());
-      marker.layout(draw);
-      marker.setGraphLocation(new Point2D.Double(px, py));
-      marker.draw(g, draw);
-      check(marker.getBounds() != null && !marker.getBounds().isEmpty(), "unlaid marker");
-      check(pixels(marker.getFillColor(), px-14, py-17, px+14, py+17) > 10, "missing marker ink");
-    }
+    drawMarks(false);
     for (var key : Value.values()) {
       var style = h.settings.getPath(key + ".path");
-      check(pixels(style.getColor(), LEFT, 150, RIGHT, 510) > 75, "missing path " + key);
+      check(pixels(style.getColor(), LEFT, 150 + PRICE_HEIGHT, RIGHT, 510 + PRICE_HEIGHT) > 75, "missing path " + key);
     }
 
     g.setColor(new Color(0xF2F6FA));
@@ -131,6 +117,67 @@ final class Preview {
     text("Low 102.91 in 102.70–103.10. Close 103.91 above.", 700, 670, 18, MUTED, false);
     near(h.bars.get(102).ci(), 62.918115228020);
     near(h.bars.get(130).ci(), 75.750155218283);
+  }
+
+  private int priceY(double price) { return (int) Math.round(253 - 14 * (price - 100)); }
+
+  private void prices() {
+    text("Price  /  high, low and close", 42, 142, 15, MUTED, false);
+    text("Bar 157", 1236, 142, 15, MUTED, false);
+    for (int price = 94; price <= 106; price += 3) {
+      int py = priceY(price);
+      g.setColor(new Color(0xE3E9F0));
+      g.setStroke(new BasicStroke(1));
+      g.drawLine(LEFT, py, RIGHT, py);
+      text(Integer.toString(price), 36, py + 5, 16, MUTED, false);
+    }
+    for (var marker : h.priceMarks()) {
+      int px = x(index(marker));
+      g.setColor(new Color(marker.getFillColor().getRGB() & 0xFFFFFF | 0x10000000, true));
+      g.fillRect(px - 11, 152, 22, 214);
+    }
+    for (int i = FIRST; i <= LAST; i++) {
+      var bar = h.bars.get(i);
+      int px = x(i), py = priceY(bar.close);
+      g.setColor(MUTED);
+      g.setStroke(new BasicStroke(1.8f));
+      g.drawLine(px, priceY(bar.high), px, priceY(bar.low));
+      g.drawLine(px, py, px + 4, py);
+    }
+    int py = priceY(h.last().close);
+    g.fillRoundRect(1226, py - 15, 82, 30, 8, 8);
+    text(format(h.last().close), 1237, py + 6, 17, Color.WHITE, true);
+  }
+
+  private void drawMarks(boolean price) {
+    var defaults = Harness.proxy(Defaults.class, (name, args) -> switch (name) {
+      case "getTextColor", "getLineColor" -> INK;
+      default -> throw new AssertionError(name);
+    });
+    var draw = Harness.proxy(DrawContext.class, (name, args) -> switch (name) {
+      case "getDefaults" -> defaults;
+      case "getDataContext" -> h.ctx;
+      case "getBounds" -> new Rectangle(LEFT, 135, RIGHT - LEFT, price ? 240 : 375);
+      case "isSelected" -> false;
+      default -> throw new AssertionError(name);
+    });
+    for (var marker : price ? h.priceMarks() : h.markers()) {
+      int i = index(marker), px = x(i), py = price ? priceY(marker.getValue()) : y(marker.getValue());
+      marker.layout(draw);
+      marker.setGraphLocation(new Point2D.Double(px, py));
+      marker.draw(g, draw);
+      check(marker.getBounds() != null && !marker.getBounds().isEmpty(), "unlaid marker");
+      int origin = price ? 0 : PRICE_HEIGHT;
+      int cy = py + origin;
+      check(pixels(marker.getFillColor(), px-14, cy-17, px+14, cy+17) > 10, "missing marker ink");
+      var label = marker.getText();
+      var bounds = label.getBounds().getBounds();
+      bounds.translate(px, cy);
+      check(pixels(label.getBackground(), bounds.x, bounds.y, bounds.x + bounds.width,
+          bounds.y + bounds.height) > 80, "invisible text background");
+      check(pixels(label.getTextColor(), bounds.x + 2, bounds.y + 2, bounds.x + bounds.width - 2,
+          bounds.y + bounds.height - 2) > 5, "invisible mark text");
+    }
   }
 
   private int index(Marker marker) {

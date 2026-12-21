@@ -62,14 +62,22 @@ An invalid close (NaN or infinity) clears all three values and restarts the coun
 
 The same ordered closes yield the same results on reload. Ticks on a forming bar replace its preview. Earlier completed values stay unchanged when new bars arrive. Inserting earlier history changes the RSI seed, so a full recalculation can change values. Compare platforms using the same starting history, bar type, session and closes.
 
-## Optional price-confirmed research alerts
+## Optional BUY and SELL marks
+
+The marks appear on completed bars only. With the research directions off, the panel shows the oscillator and its averages alone.
+
+- **BUY** sits below the low of the confirmation bar and below the corresponding CI value.
+- **SELL** sits above the high of the confirmation bar and above the corresponding CI value.
+- **Display → BUY / SELL marks** lets you show either location or both. Both locations are selected initially. Visibility alone never arms a setup. You can review historical marks with platform notifications off.
+
+### Configure the levels
 
 **Research v1** is an original test rule inspired by the context in Figure 5.2. Brown's published calculation ends with the three plots. The thresholds, timing, validation and conditions below are implementation choices. A marker records a match for review. It carries no investment recommendation.
 
-1. In **Research v1**, explicitly enable **Bullish · support**, **Bearish · resistance** or both. Each enabled side needs a recurring CI level, price-zone low and price-zone high. Enter plain signed decimals with a point, such as `102.70`. A blank is missing. An explicit zero is allowed.
+1. In **Research v1**, explicitly enable **BUY · Bullish support**, **SELL · Bearish resistance** or both. Each enabled side needs a recurring CI level, price-zone low and price-zone high. Enter plain signed decimals with a point, such as `102.70`. A blank is missing. An explicit zero is allowed.
 2. Set the shared **CI tolerance** in oscillator points. The initial value is ±1.0. Zero requires equality at full precision. Use a tolerance suited to the precision of the values you recorded.
 3. Check the panel title after applying. It names the active directions. **Research off** plus a reason means both sides are disabled until the enabled entries are valid. Low must be strictly below high at the SDK's float precision. CI levels can range from −100 to 200, the algebraic limits of the formula. Tolerance can range from 0 to 300. These are input checks only. The plots have no clamp.
-4. To receive a platform notification, configure the corresponding research event under **Signals**. A direction switch allows a setup, the marker control changes visibility and the Signals tab controls notification delivery. Hiding the marker leaves an enabled event available. Turn the direction off to stop matching.
+4. To receive a platform notification, configure the corresponding research event under **Signals**. Each direction has a marker control for its shape, color, size and visibility. Both views share a single event. Hiding the marker leaves an enabled event available. Turn the direction off to stop matching.
 5. Recheck saved levels after changing the instrument, session or bar size. They are absolute values in the current chart's units. Turn both switches off for the pure oscillator.
 
 ### Exact conditions at the close of bar t
@@ -81,7 +89,7 @@ Let `L`, `P` and `N` be the raw CI on bars `t−2`, `t−1` and `t`. All three m
 | Confirmed CI turn | `L > P` and `N > P` | `L < P` and `N < P` |
 | Price on the same bar `t` | Low inside the zone, including either edge | High inside the zone, including either edge |
 | Close of `t` | Strictly above zone high | Strictly below zone low |
-| Marker on `t` | Green triangle below CI | Red triangle above CI |
+| Marker on `t` | Green **BUY** under the bar and CI | Red **SELL** over the bar and CI |
 
 A plateau, a touch on a different bar, an excursion through the far edge, or a close on the boundary fails. Nothing carries forward. Each new bar needs a fresh three-point turn and its own price test. The marker sits on the confirmation bar, one bar after the middle point. Both averages are informational and need not be available yet.
 
@@ -89,9 +97,9 @@ Historical loads and replay can show markers under the current settings. They ne
 
 ### Annotated synthetic example
 
-![Synthetic CI panel with a resistance rejection on bar 103 and a support reclaim on bar 131](docs/preview.png)
+![Synthetic price and CI panels showing SELL on bar 103 and BUY on bar 131](docs/preview.png)
 
-The headless example uses 157 generated closes, each with a low one unit below and a high one unit above. The image starts on bar 56. Both directions are explicitly enabled with **±3 CI points** for this illustration. The highlighted columns and captions belong to the illustration. The native study draws only the three paths, their readouts and any enabled markers.
+The headless example uses 157 generated closes, each with a low one unit below and a high one unit above. The image starts on bar 56. Both directions are explicitly enabled with **±3 CI points** for this illustration. The highlighted columns and captions belong to the illustration. The chart above the oscillator uses high-low bars with right-facing close ticks. The native study adds its marks to the existing price bars and the CI panel.
 
 | Confirmation | Selected CI level | CI on the three bars | Independent price zone | Price reaction |
 | --- | ---: | --- | --- | --- |
@@ -113,7 +121,7 @@ The default build compiles the study for Java 25, packages it, then runs the tes
 - The script uses `JAVA_HOME`, Homebrew OpenJDK on Apple silicon, or the JDK on `PATH`. The default `MW_HOME` is `/Applications/MotiveWave.app/Contents`. Set `MW_SDK` to override the path to `mwave_sdk.jar`. Full tests also use the local application support libraries under `Java` and `javafx`. Set `MW_RUNTIME` to override that classpath.
 - The installed SDK lacks the nested-class metadata used by `javac` for nested enum names. The build detects this and adjusts those names in temporary source copies. The SDK and original files stay unchanged.
 - The package contains only the study and its helper classes. No SDK, test classes, external services, broker connections or account inputs are required inside the study.
-- This version was built with OpenJDK 26.0.2.1 using `--release 25` against the installed MotiveWave 7.1.7 SDK (class-file major 69). The installed app bundles a Java 27 runtime. The headless tests use OpenJDK and never launch that app. The verification run passed 38 checks.
+- This version was built with OpenJDK 26.0.2.1 using `--release 25` against the installed MotiveWave 7.1.7 SDK (class-file major 69). The installed app bundles a Java 27 runtime. The headless tests use OpenJDK and never launch that app. The verification run passed 41 checks, including label placement, visibility and duplicate suppression for both views.
 - Tests cover a known RSI series, an independent weighted calculation, all warmup boundaries, signs, missing input, average windows, replay, bar replacements, historical corrections, signal gating, pane descriptors and image rendering. The numerical checks use a tolerance of `2 × 10⁻¹⁰` points against matching input precision.
 - Headless tests use the real SDK study, descriptor, settings-base and drawing classes. Synthetic data and context proxies replace the chart. A tiny test-only `Settings` wrapper avoids the running app's theme dependency. It is excluded from the JAR. Actual GUI import, chart rendering, comparison with a live native RSI, broker data and end-to-end notification delivery remain unverified.
 

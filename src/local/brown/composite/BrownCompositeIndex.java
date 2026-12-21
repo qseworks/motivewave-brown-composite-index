@@ -5,6 +5,8 @@ import com.motivewave.platform.sdk.draw.Marker;
 import com.motivewave.platform.sdk.study.Plot;
 import com.motivewave.platform.sdk.study.Study;
 import com.motivewave.platform.sdk.study.StudyHeader;
+import java.awt.Color;
+import java.awt.Font;
 import java.util.ArrayList;
 import java.util.Locale;
 import local.brown.composite.ResearchRules.Event;
@@ -19,10 +21,11 @@ import static local.brown.composite.StudySettings.Value.*;
 public final class BrownCompositeIndex extends Study {
   // Never mutate the engine after installing it here. Every revision of the last
   // bar starts at exactly the same boundary, including preview -> close.
-  private record Tail(DataSeries series, int index, long start, CompositeIndex before, Marker marker) {}
+  private record Tail(DataSeries series, int index, long start, CompositeIndex before, Result result) {}
   private record Watch(long start, ResearchRules rules) {}
-  private record Result(Event event, Marker marker, String message) {}
-  private static final Result NONE = new Result(null, null, "");
+  private record Result(Event event, Marker panel, Marker price, String message) {}
+  private static final Result NONE = new Result(null, null, null, "");
+  private static final Font MARK_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 12);
 
   private Tail tail;
   private Watch watch;
@@ -34,6 +37,7 @@ public final class BrownCompositeIndex extends Study {
   }
 
   @Override public String getLabel(String plot) {
+    if (Plot.PRICE.equals(plot)) return "";
     if (!Plot.DEFAULT.equals(plot)) return super.getLabel(plot);
     String status = rules(getSettings()).status();
     return status.isEmpty() ? "Brown Composite Index" : "Brown Composite Index · " + status;
@@ -88,22 +92,28 @@ public final class BrownCompositeIndex extends Study {
     // A wrapper can change without changing the open bar. Recompute the prefix
     // in that case, then apply the same time, settings and live-close checks.
     var before = rebuild ? new CompositeIndex() : tail.before();
-    var markers = rebuild ? new ArrayList<Marker>() : null;
+    Result result;
     if (rebuild) {
-      for (int i = 0; i < last; i++) {
-        var result = publish(series, i, before.append(series.getClose(i)), config);
-        if (result.marker() != null) markers.add(result.marker());
+      var panel = new ArrayList<Marker>();
+      var price = new ArrayList<Marker>();
+      result = NONE;
+      for (int i = 0; i <= last; i++) {
+        var sample = i == last ? latest(series, last, before) : before.append(series.getClose(i));
+        result = publish(series, i, sample, config);
+        if (result.panel() != null) panel.add(result.panel());
+        if (result.price() != null) price.add(result.price());
       }
-    }
-    var result = publish(series, last, latest(series, last, before), config);
-    if (rebuild) {
-      if (result.marker() != null) markers.add(result.marker());
-      setFigures(markers);
+      setFigures(Plot.DEFAULT, panel);
+      setFigures(Plot.PRICE, price);
+      int inset = config.active() && getSettings().is(PANEL_MARKS, true) ? 40 : 18;
+      getRuntimeDescriptor().setTopInsetPixels(inset);
+      getRuntimeDescriptor().setBottomInsetPixels(inset);
     } else {
-      if (tail.marker() != null) removeFigure(tail.marker());
-      if (result.marker() != null) addFigure(result.marker());
+      result = publish(series, last, latest(series, last, before), config);
+      replaceMark(Plot.DEFAULT, tail.result().panel(), result.panel());
+      replaceMark(Plot.PRICE, tail.result().price(), result.price());
     }
-    tail = new Tail(series, last, start, before, result.marker());
+    tail = new Tail(series, last, start, before, result);
     observe(ctx, series, last, config);
     if (closing && series.isBarComplete(last)) {
       boolean observed = watch != null;
@@ -154,11 +164,41 @@ public final class BrownCompositeIndex extends Study {
         up ? "Bullish support reclaim" : "Bearish resistance rejection",
         pivot, v.raw(), zone.bottom(), zone.top(), s.getClose(i));
     var style = getSettings().getMarker((up ? BULL : BEAR) + MARK);
-    Marker marker = style != null && style.isEnabled()
-        ? new Marker(new Coordinate(s.getStartTime(i), v.raw()),
-            up ? Enums.Position.BOTTOM : Enums.Position.TOP, style, message)
-        : null;
-    return new Result(event, marker, message);
+    // Both views describe the same event. Their visibility never gates notifications.
+    if (style == null || !style.isEnabled()) return new Result(event, null, null, message);
+    long time = s.getStartTime(i);
+    Marker panel = getSettings().is(PANEL_MARKS, true)
+        ? mark(time, v.raw(), up, style, message) : null;
+    Marker price = getSettings().is(PRICE_MARKS, true)
+        ? mark(time, up ? s.getLow(i) : s.getHigh(i), up, style, message) : null;
+    return new Result(event, panel, price, message);
+  }
+
+  private void replaceMark(String plot, Marker old, Marker replacement) {
+    if (old != null) removeFigure(plot, old);
+    if (replacement != null) addFigure(plot, replacement);
+  }
+
+  private static Marker mark(long time, double value, boolean up, MarkerInfo style, String message) {
+    var position = up ? Enums.Position.BOTTOM : Enums.Position.TOP;
+    var marker = new Marker(new Coordinate(time, value), position, style, message);
+    marker.setTextPosition(position);
+    marker.setTextValue(up ? "BUY" : "SELL");
+    var text = marker.getText();
+    text.setFont(MARK_FONT);
+    text.setInsets(2, 5, 2, 5);
+    Color fill = style.getFillColor();
+    Color base = fill != null ? fill : new Color(up ? 0x159675 : 0xD84862);
+    Color background = new Color(base.getRGB()).darker();
+    if (background.getGreen() > 130 || background.getRed() + background.getBlue() > 310) {
+      background = background.darker().darker();
+    }
+    text.setOutline(Enums.TextOutline.ROUNDED);
+    text.setShowOutline(true);
+    text.setBackground(background);
+    text.setTextColor(Color.WHITE);
+    text.setShowBorder(false);
+    return marker;
   }
 
   private static void put(DataSeries s, int i, Value key, double value) {
