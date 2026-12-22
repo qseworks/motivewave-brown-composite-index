@@ -17,7 +17,7 @@ import static local.brown.composite.StudySettings.Value.*;
 
 @StudyHeader(
     namespace = "local.brown.composite", id = "BROWN_COMPOSITE_INDEX",
-    name = "Brown Composite Index", label = "Brown Composite Index", menu = "Private Studies",
+    name = "Brown Composite Index", label = "Brown Composite Index", menu = "qseworks",
     desc = "Composite Index with 13- and 33-bar simple averages. Automatic or manual levels with price-confirmed research marks.",
     overlay = false, signals = true, strategy = false, supportsBarUpdates = true, barUpdatesByDefault = true)
 public final class BrownCompositeIndex extends Study {

@@ -157,6 +157,7 @@ final class SdkChecks {
   private static void pane() {
     var h = new Harness(0);
     var header = h.study.getHeader();
+    check("qseworks".equals(header.menu()), "study menu");
     check(!header.overlay() && !header.studyOverlay() && !header.strategy() && header.signals(), "study type");
     check(header.barUpdatesByDefault() && h.study.getMinBars() == 225, "bar defaults");
     var rd = h.study.getRuntimeDescriptor();
